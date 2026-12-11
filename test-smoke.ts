@@ -5,7 +5,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 const transport = new StdioClientTransport({
   command: "bun",
   args: ["run", "src/server.ts"],
-  cwd: "D:\\mcp\\opencode-serve-mcp",
+  cwd: import.meta.dir,
   env: {
     ...process.env,
     OPENCODE_SERVE_PORT: "4096",
@@ -39,7 +39,7 @@ try {
 
   const ptyListRes = await client.callTool({
     name: "ocs_pty_list",
-    arguments: { directory: "D:\\mcp\\opencode-serve-mcp" },
+    arguments: { directory: import.meta.dir },
   })
   assert.notEqual(ptyListRes.isError, true)
   console.log("ocs_pty_list: OK")

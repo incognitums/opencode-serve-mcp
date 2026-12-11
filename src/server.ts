@@ -189,11 +189,12 @@ server.registerTool(
 server.registerTool(
   "ocs_worktree_create",
   {
-    description: "Create an isolated Git worktree via `opencode serve` for safe parallel refactoring or experimentation.",
+    description:
+      "Create an isolated Git worktree via `opencode serve` for safe parallel refactoring or experimentation. Omit `branch` to let OpenCode auto-create a new branch (passing a non-existent branch name fails because `branch` expects an existing Git ref).",
     inputSchema: {
-      projectID: z.string().describe("Target OpenCode projectID (from ocs_worktree_list)"),
-      name: z.string().optional().describe("Worktree name"),
-      branch: z.string().optional().describe("Branch name to create or checkout"),
+      projectID: z.string().describe("Target OpenCode projectID with vcs='git' (from ocs_worktree_list)"),
+      name: z.string().optional().describe("Worktree name (auto-creates a matching branch when `branch` is omitted)"),
+      branch: z.string().optional().describe("Existing Git branch/ref to check out from; omit to auto-create a new branch"),
       directory: z.string().optional().describe("Optional parent directory for the worktree"),
     },
   },

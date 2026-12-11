@@ -48,7 +48,7 @@ export function findOpenCodeBinary(): string | null {
   return null
 }
 
-const PASSWORD_FILE = path.join(os.homedir(), ".winhelm", "opencode-serve-password")
+const PASSWORD_FILE = process.env.OPENCODE_PASSWORD_FILE || path.join(os.homedir(), ".winhelm", "opencode-serve-password")
 
 function getOrCreateServerPassword(): string {
   const envPass = process.env.OPENCODE_SERVER_PASSWORD || process.env.OPENCODE_PASSWORD || ""

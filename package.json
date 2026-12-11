@@ -2,6 +2,11 @@
   "name": "opencode-serve-mcp",
   "version": "1.0.0",
   "description": "Mode 2 MCP Bridge for opencode serve with /openapi.json auto-discovery, persistent PTY, worktrees, and dynamic OpenAPI execution",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/incognitums/opencode-serve-mcp.git"
+  },
   "type": "module",
   "main": "src/server.ts",
   "scripts": {
