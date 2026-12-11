@@ -1,0 +1,15 @@
+{
+  "name": "opencode-serve-mcp",
+  "version": "1.0.0",
+  "description": "Mode 2 MCP Bridge for opencode serve with /openapi.json auto-discovery, persistent PTY, worktrees, and dynamic OpenAPI execution",
+  "type": "module",
+  "main": "src/server.ts",
+  "scripts": {
+    "start": "bun run src/server.ts",
+    "test": "bun run test-smoke.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^3.25.0"
+  }
+}
