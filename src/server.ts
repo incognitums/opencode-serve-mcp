@@ -5,7 +5,7 @@ import { callOpenCodeApi, getServerState, syncOpenApi } from "./serve-client.js"
 
 const server = new McpServer({
   name: "opencode-serve-mcp",
-  version: "1.1.0",
+  version: "1.2.0",
 })
 
 function ok(data: unknown) {
@@ -353,6 +353,78 @@ server.registerTool(
         sessionID,
         status: statusRes.data,
         diff: diffRes.data,
+      })
+    } catch (error) {
+      return err(error)
+    }
+  },
+)
+
+server.registerTool(
+  "ocs_session_messages",
+  {
+    description:
+      "Read recent messages and progress from a delegated worker session in `opencode serve` (useful for monitoring async `wait: false` runs).",
+    inputSchema: {
+      sessionID: z.string().min(1).describe("Worker session ID returned by ocs_delegate"),
+      directory: z.string().optional().describe("Target project or worktree directory"),
+      limit: z.number().int().positive().max(200).optional().describe("Max number of trailing messages to return (default: 20)"),
+    },
+  },
+  async ({ sessionID, directory, limit }) => {
+    try {
+      const sid = encodeURIComponent(sessionID)
+      const [msgRes, activeRes] = await Promise.all([
+        callOpenCodeApi({
+          method: "GET",
+          path: `/api/session/${sid}/message`,
+          directory,
+          ...(limit ? { query: { limit } } : {}),
+        }),
+        callOpenCodeApi({
+          method: "GET",
+          path: "/api/session/active",
+          directory,
+        }).catch(() => ({ data: null })),
+      ])
+      const raw = msgRes.data as any
+      const list = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : null
+      const maxItems = limit ?? 20
+      const sliced = list ? list.slice(-maxItems) : raw
+      return ok({
+        sessionID,
+        activeSessions: activeRes.data,
+        count: Array.isArray(sliced) ? sliced.length : undefined,
+        messages: sliced,
+      })
+    } catch (error) {
+      return err(error)
+    }
+  },
+)
+
+server.registerTool(
+  "ocs_session_abort",
+  {
+    description:
+      "Interrupt and stop an active or stuck delegated worker session in `opencode serve`.",
+    inputSchema: {
+      sessionID: z.string().min(1).describe("Worker session ID to interrupt"),
+      directory: z.string().optional().describe("Target project or worktree directory"),
+    },
+  },
+  async ({ sessionID, directory }) => {
+    try {
+      const sid = encodeURIComponent(sessionID)
+      const res = await callOpenCodeApi({
+        method: "POST",
+        path: `/api/session/${sid}/interrupt`,
+        directory,
+      })
+      return ok({
+        aborted: true,
+        sessionID,
+        result: res.data,
       })
     } catch (error) {
       return err(error)

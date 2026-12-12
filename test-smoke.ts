@@ -19,7 +19,7 @@ await client.connect(transport)
 try {
   const tools = await client.listTools()
   console.log("Registered ocs tools:", tools.tools.map((t) => t.name))
-  assert.equal(tools.tools.length, 12)
+  assert.equal(tools.tools.length, 14)
 
   const statusRes = await client.callTool({ name: "ocs_status", arguments: {} })
   assert.notEqual(statusRes.isError, true)
@@ -50,6 +50,8 @@ try {
   })
   assert.notEqual(agentsRes.isError, true)
   console.log("ocs_agent_list: OK")
+  assert.ok(tools.tools.some((t) => t.name === "ocs_session_messages"))
+  assert.ok(tools.tools.some((t) => t.name === "ocs_session_abort"))
 
   console.log("\nALL OPENCODE-SERVE-MCP SMOKE TESTS PASSED!")
 } finally {

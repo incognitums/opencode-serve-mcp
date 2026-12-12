@@ -19,6 +19,8 @@ Model Context Protocol (MCP) adapter that connects MCP clients or [`winhelm-cons
 | **`ocs_agent_list`** | `GET /api/agent`, `GET /api/provider` | List available agents and configured AI providers/models in `opencode serve`. |
 | **`ocs_delegate`** | `POST /api/session`, `/message` | Delegate a coding or analysis task to a sub-session worker model and receive its output. |
 | **`ocs_session_diff`** | `GET /api/session/:id/diff` | Inspect file diffs and status produced by a delegated worker session. |
+| **`ocs_session_messages`** | `GET /api/session/:id/message` | Read recent messages and active status from an async worker session. |
+| **`ocs_session_abort`** | `POST /api/session/:id/interrupt` | Interrupt and stop a running or stuck worker session. |
 
 ---
 
