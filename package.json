@@ -1,6 +1,6 @@
 {
   "name": "opencode-serve-mcp",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Mode 2 MCP Bridge for opencode serve with /openapi.json auto-discovery, persistent PTY, worktrees, and dynamic OpenAPI execution",
   "license": "MIT",
   "repository": {
