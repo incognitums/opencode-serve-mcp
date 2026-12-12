@@ -5,7 +5,7 @@ import { callOpenCodeApi, getServerState, syncOpenApi } from "./serve-client.js"
 
 const server = new McpServer({
   name: "opencode-serve-mcp",
-  version: "1.0.0",
+  version: "1.1.0",
 })
 
 function ok(data: unknown) {
@@ -232,6 +232,128 @@ server.registerTool(
         query: { query, ...(type ? { type } : {}), ...(limit ? { limit } : {}) },
       })
       return ok(res.data)
+    } catch (error) {
+      return err(error)
+    }
+  },
+)
+
+server.registerTool(
+  "ocs_agent_list",
+  {
+    description:
+      "List available agents and configured AI providers/models in `opencode serve` so the coordinator can pick a local or remote worker model.",
+    inputSchema: {
+      directory: z.string().optional().describe("Project directory path"),
+    },
+  },
+  async ({ directory }) => {
+    try {
+      const [agentsRes, providersRes] = await Promise.all([
+        callOpenCodeApi({ method: "GET", path: "/api/agent", directory }).catch(() => ({ data: [] })),
+        callOpenCodeApi({ method: "GET", path: "/api/provider", directory }).catch(() => ({ data: null })),
+      ])
+      return ok({
+        agents: agentsRes.data,
+        providers: providersRes.data,
+      })
+    } catch (error) {
+      return err(error)
+    }
+  },
+)
+
+server.registerTool(
+  "ocs_delegate",
+  {
+    description:
+      "Delegate a coding or analysis task to a sub-session in `opencode serve` (using a local or configured model/agent), send the prompt, and wait for the worker response.",
+    inputSchema: {
+      prompt: z.string().min(1).describe("Task instructions for the worker agent"),
+      directory: z.string().optional().describe("Target project or worktree directory"),
+      sessionID: z.string().optional().describe("Existing session ID to continue; omit to create a new session"),
+      title: z.string().optional().describe("Optional title when creating a new session"),
+      agent: z.string().optional().describe("Optional OpenCode agent name (from ocs_agent_list)"),
+      providerID: z.string().optional().describe("Optional provider ID (e.g. 'ollama', 'openrouter')"),
+      modelID: z.string().optional().describe("Optional model ID (e.g. 'qwen2.5-coder:14b')"),
+      wait: z.boolean().optional().describe("Wait synchronously for the worker to finish (default: true)"),
+    },
+  },
+  async ({ prompt, directory, sessionID, title, agent, providerID, modelID, wait }) => {
+    try {
+      let sid = sessionID?.trim()
+      if (!sid) {
+        const created = await callOpenCodeApi({
+          method: "POST",
+          path: "/api/session",
+          directory,
+          body: title ? { title } : {},
+        })
+        const info = created.data as Record<string, unknown>
+        sid = String(info?.id || (info?.data as Record<string, unknown>)?.id || "")
+        if (!sid) throw new Error("Failed to obtain sessionID from POST /api/session")
+      }
+      const payload: Record<string, unknown> = {
+        parts: [{ type: "text", text: prompt }],
+      }
+      if (agent) payload.agent = agent
+      if (providerID && modelID) payload.model = { providerID, modelID }
+
+      if (wait === false) {
+        await callOpenCodeApi({
+          method: "POST",
+          path: `/api/session/${encodeURIComponent(sid)}/prompt_async`,
+          directory,
+          body: payload,
+        })
+        return ok({ sessionID: sid, status: "submitted_async" })
+      }
+
+      const msgRes = await callOpenCodeApi({
+        method: "POST",
+        path: `/api/session/${encodeURIComponent(sid)}/message`,
+        directory,
+        body: payload,
+      })
+      return ok({
+        sessionID: sid,
+        response: msgRes.data,
+      })
+    } catch (error) {
+      return err(error)
+    }
+  },
+)
+
+server.registerTool(
+  "ocs_session_diff",
+  {
+    description:
+      "Inspect file diffs and session status produced by a delegated worker session in `opencode serve`.",
+    inputSchema: {
+      sessionID: z.string().min(1).describe("Worker session ID returned by ocs_delegate"),
+      directory: z.string().optional().describe("Target project or worktree directory"),
+    },
+  },
+  async ({ sessionID, directory }) => {
+    try {
+      const [diffRes, statusRes] = await Promise.all([
+        callOpenCodeApi({
+          method: "GET",
+          path: `/api/session/${encodeURIComponent(sessionID)}/diff`,
+          directory,
+        }),
+        callOpenCodeApi({
+          method: "GET",
+          path: "/api/session/status",
+          directory,
+        }).catch(() => ({ data: null })),
+      ])
+      return ok({
+        sessionID,
+        status: statusRes.data,
+        diff: diffRes.data,
+      })
     } catch (error) {
       return err(error)
     }

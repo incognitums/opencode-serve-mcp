@@ -16,6 +16,9 @@ Model Context Protocol (MCP) adapter that connects MCP clients or [`winhelm-cons
 | **`ocs_pty_list` / `ocs_pty_create` / `ocs_pty_remove`** | `/api/pty` | Manage persistent pseudo-terminal sessions that stay alive across chat turns. |
 | **`ocs_worktree_list` / `ocs_worktree_create`** | `/api/project`, `/api/worktree` | List projects and spin up isolated Git worktrees for safe parallel refactoring (omit `branch` to auto-create a new branch). |
 | **`ocs_fs_find`** | `GET /api/fs/find` | Ranked filesystem search powered by OpenCode Server. |
+| **`ocs_agent_list`** | `GET /api/agent`, `GET /api/provider` | List available agents and configured AI providers/models in `opencode serve`. |
+| **`ocs_delegate`** | `POST /api/session`, `/message` | Delegate a coding or analysis task to a sub-session worker model and receive its output. |
+| **`ocs_session_diff`** | `GET /api/session/:id/diff` | Inspect file diffs and status produced by a delegated worker session. |
 
 ---
 
