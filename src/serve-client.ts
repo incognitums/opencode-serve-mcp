@@ -67,7 +67,7 @@ function getOrCreateServerPassword(): string {
   return generated
 }
 
-function buildAuthHeaders(directory?: string): Record<string, string> {
+export function buildAuthHeaders(directory?: string): Record<string, string> {
   const headers: Record<string, string> = {
     accept: "application/json",
   }
@@ -225,6 +225,7 @@ export async function callOpenCodeApi(options: {
   body?: unknown
   directory?: string
   baseUrl?: string
+  timeoutMs?: number
 }): Promise<{ status: number; data: unknown }> {
   const baseUrl = (options.baseUrl || DEFAULT_URL).replace(/\/+$/, "")
   await ensureServerRunning(baseUrl)
@@ -245,7 +246,7 @@ export async function callOpenCodeApi(options: {
     method: options.method.toUpperCase(),
     headers,
     body: payload,
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
   })
   const text = await res.text()
   let data: unknown = text
@@ -258,4 +259,206 @@ export async function callOpenCodeApi(options: {
     throw new Error(`OpenCode API ${options.method.toUpperCase()} ${cleanPath} failed (${res.status}): ${typeof data === "string" ? data : JSON.stringify(data)}`)
   }
   return { status: res.status, data }
+}
+
+function buildPtyWsUrl(
+  ptyID: string,
+  options: { directory?: string; cursor?: string; baseUrl?: string },
+): string {
+  const baseUrl = (options.baseUrl || DEFAULT_URL).replace(/\/+$/, "")
+  const wsBase = baseUrl.replace(/^http/i, "ws")
+  const url = new URL(`${wsBase}/api/pty/${encodeURIComponent(ptyID)}/connect`)
+  if (options.directory && options.directory.trim()) {
+    url.searchParams.set("location[directory]", path.resolve(options.directory.trim()))
+  }
+  if (options.cursor !== undefined) {
+    url.searchParams.set("cursor", options.cursor)
+  }
+  return url.href
+}
+
+async function decodeWsFrame(data: unknown): Promise<string | null> {
+  if (typeof data === "string") {
+    if (data.length > 0 && data.charCodeAt(0) === 0) return null
+    return data
+  }
+  let bytes: Uint8Array | null = null
+  if (data instanceof ArrayBuffer) {
+    bytes = new Uint8Array(data)
+  } else if (ArrayBuffer.isView(data)) {
+    bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+  } else if (typeof Blob !== "undefined" && data instanceof Blob) {
+    bytes = new Uint8Array(await data.arrayBuffer())
+  }
+  if (!bytes) return null
+  if (bytes.length > 0 && bytes[0] === 0x00) return null
+  return new TextDecoder().decode(bytes)
+}
+
+export async function readPtyOutput(
+  ptyID: string,
+  options: { directory?: string; tailLines?: number; timeoutMs?: number; baseUrl?: string } = {},
+): Promise<{ ptyID: string; source: "snapshot" | "websocket"; lines: number; totalLines: number; output: string }> {
+  const baseUrl = (options.baseUrl || DEFAULT_URL).replace(/\/+$/, "")
+  await ensureServerRunning(baseUrl)
+  const maxLines = Math.min(Math.max(options.tailLines ?? 100, 1), 500)
+
+  try {
+    const snapRes = await callOpenCodeApi({
+      method: "GET",
+      path: `/api/experimental/persistent-pty/${encodeURIComponent(ptyID)}/snapshot`,
+      directory: options.directory,
+      baseUrl,
+      timeoutMs: 1200,
+    })
+    const snapData = (snapRes.data as any)?.data ?? snapRes.data
+    if (snapData && typeof snapData.text === "string") {
+      const normalized = snapData.text.replace(/\r\n/g, "\n")
+      const allLines = normalized.endsWith("\n") ? normalized.slice(0, -1).split("\n") : normalized.split("\n")
+      const tail = allLines.slice(-maxLines)
+      return {
+        ptyID,
+        source: "snapshot",
+        lines: tail.length,
+        totalLines: allLines.length,
+        output: tail.join("\n"),
+      }
+    }
+  } catch {}
+
+  const wsUrl = buildPtyWsUrl(ptyID, { directory: options.directory, baseUrl })
+  const headers = buildAuthHeaders(options.directory)
+  const timeoutMs = options.timeoutMs ?? 1500
+
+  const rawOutput = await new Promise<string>((resolve, reject) => {
+    let settled = false
+    const chunks: string[] = []
+    let overallTimer: ReturnType<typeof setTimeout> | null = null
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+
+    const ws = new WebSocket(wsUrl, { headers } as any)
+
+    const finish = () => {
+      if (settled) return
+      settled = true
+      if (overallTimer) clearTimeout(overallTimer)
+      if (idleTimer) clearTimeout(idleTimer)
+      try {
+        ws.close()
+      } catch {}
+      resolve(chunks.join(""))
+    }
+
+    const bumpIdle = (delayMs: number) => {
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = setTimeout(finish, delayMs)
+    }
+
+    overallTimer = setTimeout(finish, timeoutMs)
+
+    ws.addEventListener("open", () => {
+      bumpIdle(450)
+    })
+
+    ws.addEventListener("message", (event) => {
+      void decodeWsFrame(event.data).then((text) => {
+        if (text !== null) {
+          chunks.push(text)
+        }
+        bumpIdle(250)
+      })
+    })
+
+    ws.addEventListener("error", () => {
+      if (settled) return
+      settled = true
+      if (overallTimer) clearTimeout(overallTimer)
+      if (idleTimer) clearTimeout(idleTimer)
+      reject(new Error(`WebSocket connection to PTY ${ptyID} failed`))
+    })
+
+    ws.addEventListener("close", () => {
+      finish()
+    })
+  })
+
+  const normalized = rawOutput.replace(/\r\n/g, "\n")
+  const allLines = normalized.length === 0 ? [] : normalized.endsWith("\n") ? normalized.slice(0, -1).split("\n") : normalized.split("\n")
+  const tail = allLines.slice(-maxLines)
+  return {
+    ptyID,
+    source: "websocket",
+    lines: tail.length,
+    totalLines: allLines.length,
+    output: tail.join("\n"),
+  }
+}
+
+export async function writePtyInput(
+  ptyID: string,
+  input: string,
+  options: { directory?: string; timeoutMs?: number; baseUrl?: string } = {},
+): Promise<{ ok: true; ptyID: string; bytesWritten: number }> {
+  const baseUrl = (options.baseUrl || DEFAULT_URL).replace(/\/+$/, "")
+  await ensureServerRunning(baseUrl)
+  const wsUrl = buildPtyWsUrl(ptyID, { directory: options.directory, cursor: "-1", baseUrl })
+  const headers = buildAuthHeaders(options.directory)
+  const timeoutMs = options.timeoutMs ?? 3000
+  const bytesWritten = Buffer.byteLength(input, "utf8")
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false
+    const ws = new WebSocket(wsUrl, { headers } as any)
+
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      try {
+        ws.close()
+      } catch {}
+      reject(new Error(`Timed out writing to PTY ${ptyID}`))
+    }, timeoutMs)
+
+    ws.addEventListener("open", () => {
+      try {
+        ws.send(input)
+      } catch (err) {
+        if (!settled) {
+          settled = true
+          clearTimeout(timer)
+          try {
+            ws.close()
+          } catch {}
+          reject(err instanceof Error ? err : new Error(String(err)))
+        }
+        return
+      }
+      setTimeout(() => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        try {
+          ws.close()
+        } catch {}
+        resolve()
+      }, 120)
+    })
+
+    ws.addEventListener("error", () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(new Error(`WebSocket connection to PTY ${ptyID} failed`))
+    })
+
+    ws.addEventListener("close", () => {
+      if (settled) {
+        settled = true
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+  })
+
+  return { ok: true, ptyID, bytesWritten }
 }
